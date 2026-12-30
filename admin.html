@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin Control Center — Open E-Library</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Kantumruy+Pro:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Inter"', '"Kantumruy Pro"', 'system-ui', 'sans-serif'],
+            display: ['"Plus Jakarta Sans"', '"Kantumruy Pro"', 'system-ui', 'sans-serif']
+          },
+          colors: {
+            navy: { 950: '#0B1220', 900: '#0F172A', 800: '#1E293B', 700: '#334155', 600: '#475569', 100: '#E2E8F0', 50: '#F1F5F9' },
+            gold: { 600: '#B88628', 500: '#D9A441', 400: '#E5BC6A', 100: '#FBF5E6' }
+          }
+        }
+      }
+    };
+  </script>
+  <link rel="stylesheet" href="./css/styles.css?v=55" />
+  <style>
+    body.admin-saas {
+      font-family: "Inter", "Kantumruy Pro", system-ui, -apple-system, sans-serif;
+      background-color: #F8FAFC;
+      color: #0F172A;
+    }
+    body.admin-saas h1,
+    body.admin-saas h2,
+    body.admin-saas h3,
+    body.admin-saas .font-display {
+      font-family: "Plus Jakarta Sans", "Kantumruy Pro", system-ui, sans-serif;
+    }
+    .saas-card {
+      background: #FFFFFF;
+      border: 1px solid #E5E7EB;
+      border-radius: 0.875rem;
+      box-shadow: 0 1px 2px 0 rgba(15, 23, 42, 0.04);
+    }
+    .admin-nav-btn {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      padding: 0.5rem 0.75rem;
+      border-radius: 0.5rem;
+      border-left: 0 !important;
+      color: #CBD5E1;
+      font-weight: 500;
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+    .admin-nav-btn:hover {
+      background: rgba(255, 255, 255, 0.07);
+      color: #FFFFFF;
+    }
+    .admin-nav-btn.active {
+      background: rgba(217, 164, 65, 0.16) !important;
+      color: #FBF5E6 !important;
+      font-weight: 600;
+      box-shadow: inset 3px 0 0 #D9A441;
+    }
+    .admin-nav-btn.active i,
+    .admin-nav-btn.active svg {
+      color: #D9A441;
+    }
+    .sidebar-section-label {
+      padding: 0.75rem 0.75rem 0.25rem;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #64748B;
+    }
+    /* Modern Toggle Switch */
+    .toggle-switch {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      cursor: pointer;
+    }
+    .toggle-switch input {
+      position: absolute;
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+    .toggle-track {
+      width: 2.25rem;
+      height: 1.25rem;
+      background-color: #CBD5E1;
+      border-radius: 9999px;
+      transition: background-color 0.18s ease;
+      position: relative;
+      display: inline-block;
+    }
+    .toggle-track::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 1rem;
+      height: 1rem;
+      background: #FFFFFF;
+      border-radius: 9999px;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.2);
+      transition: transform 0.18s ease;
+    }
+    .toggle-switch input:checked + .toggle-track {
+      background-color: #0F172A;
+    }
+    .toggle-switch input:checked + .toggle-track::after {
+      transform: translateX(1rem);
+    }
+    .toggle-switch input:focus-visible + .toggle-track {
+      box-shadow: 0 0 0 3px rgba(217, 164, 65, 0.35);
+    }
+  </style>
+</head>
+<body class="admin-saas min-h-screen">
+
+  <!-- Refined Staff Gate Overlay -->
+  <div id="admin-gate" class="fixed inset-0 z-50 admin-login-bg flex items-center justify-center p-4">
+    <div class="bg-white/95 backdrop-blur rounded-2xl shadow-2xl max-w-md w-full p-8 text-center border border-[#E5E7EB]">
+      <div class="w-12 h-12 rounded-xl bg-gold-500 text-navy-900 font-extrabold flex items-center justify-center mx-auto mb-3 shadow-sm">
+        <i data-lucide="shield-check" class="w-6 h-6"></i>
+      </div>
+      <h1 class="font-display text-2xl font-bold text-navy-900">Control Center</h1>
+      <p id="gate-msg" class="text-sm text-slate-600 mt-1">Sign in with your Librarian or Super Administrator account.</p>
+      <form id="admin-login-form" class="mt-6 space-y-3 text-left">
+        <input id="admin-email" type="email" required placeholder="Staff email address" class="w-full px-4 py-2.5 border border-[#E5E7EB] rounded-lg text-sm focus:outline-none focus:border-navy-900 focus:ring-2 focus:ring-gold-500/30" />
+        <input id="admin-password" type="password" required placeholder="Password" class="w-full px-4 py-2.5 border border-[#E5E7EB] rounded-lg text-sm focus:outline-none focus:border-navy-900 focus:ring-2 focus:ring-gold-500/30" />
+        <button type="submit" class="w-full py-2.5 rounded-lg bg-navy-900 hover:bg-navy-800 text-white font-semibold text-sm transition">Sign In to Admin</button>
+      </form>
+      <a href="./index.html" class="inline-flex items-center gap-1.5 mt-5 text-xs font-medium text-slate-500 hover:text-navy-900">
+        <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i> Return to Public Library
+      </a>
+    </div>
+  </div>
+
+  <!-- Main Admin Shell -->
+  <div id="admin-shell" class="hidden min-h-screen flex">
+    <div id="admin-sidebar-backdrop" class="hidden fixed inset-0 bg-black/50 z-30 lg:hidden no-print"></div>
+
+    <!-- Dark Navy Grouped Sidebar (#0F172A) -->
+    <aside id="admin-sidebar" class="fixed lg:static inset-y-0 left-0 z-40 w-64 bg-[#0F172A] text-slate-300 flex flex-col shrink-0 no-print border-r border-slate-800 -translate-x-full lg:translate-x-0 transition-transform duration-200">
+      <div class="px-5 py-4 border-b border-slate-800">
+        <div class="flex items-center gap-3">
+          <div id="admin-sidebar-logo" class="w-9 h-9 rounded-lg bg-gold-500 text-navy-900 font-bold flex items-center justify-center shrink-0 overflow-hidden">
+            <i data-lucide="book-open" class="w-4 h-4"></i>
+          </div>
+          <div class="truncate">
+            <div class="font-display font-bold text-sm text-white leading-tight truncate">Open E-Library</div>
+          </div>
+        </div>
+      </div>
+
+      <nav id="admin-nav" class="flex-1 px-3 py-2 space-y-0.5 text-[13px] overflow-y-auto">
+        <div class="sidebar-section-label">MAIN</div>
+        <button type="button" data-tab="dashboard" class="admin-nav-btn active w-full text-left"><i data-lucide="layout-dashboard" class="w-4 h-4 shrink-0"></i><span>Dashboard</span></button>
+        <button type="button" data-tab="circulation" class="admin-nav-btn w-full text-left"><i data-lucide="arrow-left-right" class="w-4 h-4 shrink-0"></i><span>Circulation &amp; Loans</span></button>
+
+        <div class="sidebar-section-label">CATALOG</div>
+        <button type="button" data-tab="catalog" class="admin-nav-btn w-full text-left"><i data-lucide="book-marked" class="w-4 h-4 shrink-0"></i><span>Book Catalog</span></button>
+        <button type="button" data-tab="copies" class="admin-nav-btn w-full text-left"><i data-lucide="barcode" class="w-4 h-4 shrink-0"></i><span>Physical Inventory</span></button>
+        <button type="button" data-tab="digital" class="admin-nav-btn w-full text-left"><i data-lucide="file-text" class="w-4 h-4 shrink-0"></i><span>Digital E-Books</span></button>
+        <button type="button" data-tab="journals" class="admin-nav-btn w-full text-left"><i data-lucide="book-open-text" class="w-4 h-4 shrink-0"></i><span>Journals</span></button>
+        <button type="button" data-tab="acquisitions" class="admin-nav-btn w-full text-left"><i data-lucide="package-plus" class="w-4 h-4 shrink-0"></i><span>Acquisitions</span></button>
+
+        <div class="sidebar-section-label">COMMUNITY</div>
+        <button type="button" data-tab="members" class="admin-nav-btn w-full text-left"><i data-lucide="users" class="w-4 h-4 shrink-0"></i><span>Members &amp; Cards</span></button>
+        <button type="button" data-tab="announcements" class="admin-nav-btn w-full text-left"><i data-lucide="megaphone" class="w-4 h-4 shrink-0"></i><span>Announcements</span></button>
+        <button type="button" data-tab="research" class="admin-nav-btn w-full text-left"><i data-lucide="compass" class="w-4 h-4 shrink-0"></i><span>Research Links</span></button>
+
+        <div class="sidebar-section-label">SYSTEM</div>
+        <button type="button" data-tab="reports" class="admin-nav-btn w-full text-left"><i data-lucide="bar-chart-3" class="w-4 h-4 shrink-0"></i><span>Reports &amp; Backups</span></button>
+        <button type="button" data-tab="recycle" class="admin-nav-btn w-full text-left"><i data-lucide="trash-2" class="w-4 h-4 shrink-0"></i><span>Recycle Bin</span></button>
+        <button type="button" data-tab="permissions" class="admin-nav-btn w-full text-left"><i data-lucide="shield" class="w-4 h-4 shrink-0"></i><span>Staff Permissions</span></button>
+        <button type="button" data-tab="settings" class="admin-nav-btn w-full text-left"><i data-lucide="settings" class="w-4 h-4 shrink-0"></i><span>Settings</span></button>
+      </nav>
+
+      <div class="p-4 border-t border-slate-800 space-y-2.5 text-xs">
+        <div id="staff-badge" class="text-slate-300 truncate font-medium"></div>
+        <div class="flex gap-2">
+          <a href="./index.html" class="flex-1 text-center py-2 rounded-lg bg-white/10 hover:bg-white/15 text-white font-medium transition">Public Site</a>
+          <button type="button" id="admin-logout-btn" class="flex-1 py-2 rounded-lg bg-rose-700/90 hover:bg-rose-600 text-white font-medium transition">Sign Out</button>
+        </div>
+      </div>
+    </aside>
+
+    <main class="flex-1 flex flex-col min-w-0 bg-[#F8FAFC]">
+      <header class="bg-white border-b border-[#E5E7EB] px-6 py-3.5 flex items-center justify-between no-print sticky top-0 z-20">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <button type="button" id="admin-menu-btn" aria-label="Toggle sidebar" class="lg:hidden p-2 rounded-lg border border-[#E5E7EB] text-navy-900 hover:bg-slate-50 shrink-0">
+            <i data-lucide="menu" class="w-4 h-4"></i>
+          </button>
+          <h2 id="admin-page-title" class="font-display text-lg font-bold text-navy-900 truncate">Dashboard Overview</h2>
+        </div>
+        <button type="button" id="admin-refresh-btn" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#E5E7EB] bg-white text-xs font-semibold text-navy-900 hover:bg-slate-50 transition">
+          <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Refresh Data
+        </button>
+      </header>
+      <div id="admin-content" class="p-6 flex-1 overflow-y-auto"></div>
+    </main>
+  </div>
+
+  <!-- Generic Admin Modal -->
+  <div id="admin-modal" class="fixed inset-0 z-50 hidden modal-backdrop flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-[#E5E7EB] max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="bg-slate-50 border-b border-[#E5E7EB] text-navy-900 px-6 py-4 flex items-center justify-between no-print">
+        <h3 id="admin-modal-title" class="font-display font-bold text-base">Modal</h3>
+        <button type="button" id="admin-modal-close" class="px-2.5 py-1 rounded-lg border border-[#E5E7EB] bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700">Close</button>
+      </div>
+      <div id="admin-modal-body" class="p-6 overflow-y-auto"></div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+
+  <script src="./config.js?v=55"></script>
+  <script src="./js/utils.js?v=55"></script>
+  <script src="./js/i18n.js?v=55"></script>
+  <script src="./js/supabase-client.js?v=55"></script>
+  <script src="./js/pdf-reader.js?v=55"></script>
+  <script src="./js/circulation-app.js?v=55"></script>
+  <script src="./js/admin-app.js?v=55"></script>
+</body>
+</html>
