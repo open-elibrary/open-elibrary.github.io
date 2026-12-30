@@ -471,50 +471,222 @@
     }
   }
 
+  const catalogState = {
+    query: "",
+    category: "",
+    language: "",
+    status: "active",
+    page: 1,
+    pageSize: 20,
+    selected: new Set()
+  };
+
   function renderCatalog(el) {
-    const activeBooks = state.books.filter((b) => !b.archived);
+    const activeCount = state.books.filter((b) => !b.archived).length;
+    const archivedCount = state.books.length - activeCount;
+    const categories = Array.from(new Set(state.books.map((b) => b.category).filter(Boolean))).sort();
+    const languages = Array.from(new Set(state.books.map((b) => b.language).filter(Boolean))).sort();
+
+    // Filter books
+    const q = catalogState.query.trim().toLowerCase();
+    const filtered = state.books.filter((b) => {
+      if (catalogState.status === "active" && b.archived) return false;
+      if (catalogState.status === "archived" && !b.archived) return false;
+      if (catalogState.category && (b.category || "") !== catalogState.category) return false;
+      if (catalogState.language && (b.language || "") !== catalogState.language) return false;
+      if (q) {
+        const hay = `${b.book_code || ""} ${b.isbn || ""} ${b.title || ""} ${b.title_kh || ""} ${b.author || ""} ${b.category || ""} ${b.publisher || ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const totalPages = Math.max(1, Math.ceil(filtered.length / catalogState.pageSize));
+    if (catalogState.page > totalPages) catalogState.page = totalPages;
+    if (catalogState.page < 1) catalogState.page = 1;
+    const startIdx = (catalogState.page - 1) * catalogState.pageSize;
+    const pageBooks = filtered.slice(startIdx, startIdx + catalogState.pageSize);
+    const showingFrom = filtered.length ? startIdx + 1 : 0;
+    const showingTo = Math.min(filtered.length, startIdx + pageBooks.length);
+    const allPageSelected = pageBooks.length > 0 && pageBooks.every((b) => catalogState.selected.has(b.id));
+
     el.innerHTML = `
-      <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
-        <div class="flex flex-wrap items-center gap-3 flex-1 min-w-[240px]">
-          <div class="text-sm text-slate-600 whitespace-nowrap">${activeBooks.length} active catalog titles (${state.books.length - activeBooks.length} archived)</div>
-          <input id="admin-catalog-search" type="search" placeholder="Search Book ID, ISBN, title, author, category..." class="flex-1 min-w-[220px] max-w-md px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white focus:outline-none focus:border-navy-700"/>
-        </div>
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+        <div class="text-sm text-slate-600 whitespace-nowrap">${activeCount} active catalog titles (${archivedCount} archived)</div>
         <div class="flex flex-wrap gap-2">
+          ${catalogState.selected.size > 0 ? `<button type="button" id="btn-bulk-delete-books" class="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold">Delete Selected (${catalogState.selected.size})</button>` : ""}
           <button type="button" id="btn-add-book" class="px-4 py-2 rounded-lg bg-navy-900 hover:bg-navy-800 text-white text-xs font-semibold">+ Add Book</button>
           <button type="button" id="btn-import-csv" class="px-4 py-2 rounded-lg bg-gold-500 hover:bg-gold-400 text-navy-950 text-xs font-semibold">Import CSV</button>
           <button type="button" id="btn-export-books" class="px-4 py-2 rounded-lg border border-slate-300 bg-white text-xs font-semibold">Export CSV</button>
         </div>
       </div>
+      <div class="flex flex-wrap items-center gap-2 mb-4 bg-white p-3 rounded-xl border border-slate-200">
+        <input id="admin-catalog-search" type="search" value="${escapeHtml(catalogState.query)}" placeholder="Search Book ID, ISBN, title, author, publisher..." class="flex-1 min-w-[200px] px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white focus:outline-none focus:border-navy-700"/>
+        <select id="admin-catalog-cat" class="px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white">
+          <option value="">All Categories</option>
+          ${categories.map((c) => `<option value="${escapeHtml(c)}" ${catalogState.category === c ? "selected" : ""}>${escapeHtml(c)}</option>`).join("")}
+        </select>
+        <select id="admin-catalog-lang" class="px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white">
+          <option value="">All Languages</option>
+          ${languages.map((l) => `<option value="${escapeHtml(l)}" ${catalogState.language === l ? "selected" : ""}>${escapeHtml(l)}</option>`).join("")}
+        </select>
+        <select id="admin-catalog-status" class="px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white">
+          <option value="active" ${catalogState.status === "active" ? "selected" : ""}>Active</option>
+          <option value="archived" ${catalogState.status === "archived" ? "selected" : ""}>Archived</option>
+          <option value="all" ${catalogState.status === "all" ? "selected" : ""}>All Status</option>
+        </select>
+        <button type="button" id="admin-catalog-reset" class="px-3 py-2 rounded-lg border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-slate-700">Reset</button>
+      </div>
       <div class="bg-white rounded-xl border border-slate-200 overflow-x-auto">
         <table class="w-full text-xs">
           <thead class="bg-slate-50 border-b border-slate-200 text-slate-700">
-            <tr><th class="p-3 text-left">Book ID</th><th class="p-3 text-left">ISBN</th><th class="p-3 text-left">Title</th><th class="p-3 text-left">Author</th><th class="p-3 text-left">Category</th><th class="p-3 text-left">Year</th><th class="p-3 text-right">Actions</th></tr>
+            <tr>
+              <th class="p-3 w-8"><input type="checkbox" id="catalog-select-all" ${allPageSelected ? "checked" : ""} class="rounded border-slate-300"/></th>
+              <th class="p-3 text-left">Book ID</th>
+              <th class="p-3 text-left">ISBN</th>
+              <th class="p-3 text-left">Title</th>
+              <th class="p-3 text-left">Author</th>
+              <th class="p-3 text-left">Category</th>
+              <th class="p-3 text-left">Year</th>
+              <th class="p-3 text-right">Actions</th>
+            </tr>
           </thead>
           <tbody id="admin-catalog-tbody">
-            ${activeBooks.map((b) => `
+            ${pageBooks.length ? pageBooks.map((b) => `
               <tr class="border-t border-slate-100 hover:bg-slate-50">
-                <td class="p-3 font-mono font-semibold text-navy-900">${escapeHtml(b.book_code || "—")}</td>
-                <td class="p-3 font-mono">${escapeHtml(b.isbn || "—")}</td>
-                <td class="p-3 font-semibold text-navy-900">${escapeHtml(b.title)}</td>
+                <td class="p-3"><input type="checkbox" data-select-book="${escapeHtml(b.id)}" ${catalogState.selected.has(b.id) ? "checked" : ""} class="rounded border-slate-300"/></td>
+                <td class="p-3 font-mono font-semibold text-navy-900 whitespace-nowrap">${escapeHtml(b.book_code || "—")}</td>
+                <td class="p-3 font-mono whitespace-nowrap">${escapeHtml(b.isbn || "—")}</td>
+                <td class="p-3 font-semibold text-navy-900">${escapeHtml(b.title)}${b.archived ? ` <span class="ml-1 px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 text-[10px]">Archived</span>` : ""}</td>
                 <td class="p-3">${escapeHtml(b.author || "—")}</td>
                 <td class="p-3">${escapeHtml(b.category || "—")}</td>
                 <td class="p-3">${escapeHtml(b.pub_year || "—")}</td>
                 <td class="p-3 text-right whitespace-nowrap space-x-1">
                   <button type="button" data-edit-book="${escapeHtml(b.id)}" class="px-2 py-1 rounded bg-sky-50 text-sky-700 hover:bg-sky-100 font-semibold">Edit</button>
-                  <button type="button" data-del-book="${escapeHtml(b.id)}" class="px-2 py-1 rounded bg-rose-50 text-rose-700 hover:bg-rose-100 font-semibold">Archive</button>
+                  ${b.archived
+                    ? `<button type="button" data-restore-book="${escapeHtml(b.id)}" class="px-2 py-1 rounded bg-emerald-50 text-emerald-700 hover:bg-emerald-100 font-semibold">Restore</button>`
+                    : `<button type="button" data-del-book="${escapeHtml(b.id)}" class="px-2 py-1 rounded bg-amber-50 text-amber-700 hover:bg-amber-100 font-semibold">Archive</button>`}
+                  <button type="button" data-hard-del-book="${escapeHtml(b.id)}" class="px-2 py-1 rounded bg-rose-50 text-rose-700 hover:bg-rose-100 font-semibold">Delete</button>
                 </td>
               </tr>
-            `).join("")}
+            `).join("") : `<tr><td colspan="8" class="p-8 text-center text-slate-500">No books match your filters.</td></tr>`}
           </tbody>
         </table>
       </div>
+      <div class="flex flex-wrap items-center justify-between gap-3 mt-4 text-xs text-slate-600">
+        <div>Showing <strong>${showingFrom}–${showingTo}</strong> of <strong>${filtered.length}</strong> book${filtered.length === 1 ? "" : "s"} (20 per page)</div>
+        <div class="flex items-center gap-2">
+          <button type="button" id="catalog-prev-page" ${catalogState.page <= 1 ? "disabled" : ""} class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-50">Prev</button>
+          <span class="px-2 font-semibold text-navy-900">Page ${catalogState.page} of ${totalPages}</span>
+          <button type="button" id="catalog-next-page" ${catalogState.page >= totalPages ? "disabled" : ""} class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-50">Next</button>
+        </div>
+      </div>
     `;
 
-    el.querySelector("#admin-catalog-search")?.addEventListener("input", (e) => {
-      const q = e.target.value.trim().toLowerCase();
-      el.querySelectorAll("#admin-catalog-tbody tr").forEach((tr) => {
-        const hit = !q || tr.textContent.toLowerCase().includes(q);
-        tr.classList.toggle("hidden", !hit);
+    // Keep focus inside search input when typing
+    const searchInput = el.querySelector("#admin-catalog-search");
+    let searchTimer = null;
+    searchInput?.addEventListener("input", (e) => {
+      catalogState.query = e.target.value;
+      catalogState.page = 1;
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => {
+        const pos = searchInput.selectionStart;
+        renderCatalog(el);
+        const nextInput = el.querySelector("#admin-catalog-search");
+        if (nextInput) {
+          nextInput.focus();
+          try { nextInput.setSelectionRange(pos, pos); } catch {}
+        }
+      }, 180);
+    });
+    el.querySelector("#admin-catalog-cat")?.addEventListener("change", (e) => {
+      catalogState.category = e.target.value;
+      catalogState.page = 1;
+      renderCatalog(el);
+    });
+    el.querySelector("#admin-catalog-lang")?.addEventListener("change", (e) => {
+      catalogState.language = e.target.value;
+      catalogState.page = 1;
+      renderCatalog(el);
+    });
+    el.querySelector("#admin-catalog-status")?.addEventListener("change", (e) => {
+      catalogState.status = e.target.value;
+      catalogState.page = 1;
+      renderCatalog(el);
+    });
+    el.querySelector("#admin-catalog-reset")?.addEventListener("click", () => {
+      catalogState.query = "";
+      catalogState.category = "";
+      catalogState.language = "";
+      catalogState.status = "active";
+      catalogState.page = 1;
+      catalogState.selected.clear();
+      renderCatalog(el);
+    });
+    el.querySelector("#catalog-prev-page")?.addEventListener("click", () => {
+      if (catalogState.page > 1) { catalogState.page -= 1; renderCatalog(el); }
+    });
+    el.querySelector("#catalog-next-page")?.addEventListener("click", () => {
+      if (catalogState.page < totalPages) { catalogState.page += 1; renderCatalog(el); }
+    });
+    el.querySelector("#catalog-select-all")?.addEventListener("change", (e) => {
+      pageBooks.forEach((b) => {
+        if (e.target.checked) catalogState.selected.add(b.id);
+        else catalogState.selected.delete(b.id);
+      });
+      renderCatalog(el);
+    });
+    el.querySelectorAll("[data-select-book]").forEach((cb) => {
+      cb.addEventListener("change", () => {
+        if (cb.checked) catalogState.selected.add(cb.dataset.selectBook);
+        else catalogState.selected.delete(cb.dataset.selectBook);
+        renderCatalog(el);
+      });
+    });
+    el.querySelector("#btn-bulk-delete-books")?.addEventListener("click", async () => {
+      const ids = Array.from(catalogState.selected);
+      if (!ids.length) return;
+      if (!confirm(`Permanently DELETE ${ids.length} selected book(s)? This cannot be undone.`)) return;
+      try {
+        const sb = api.getClient();
+        for (let i = 0; i < ids.length; i += 100) {
+          const chunk = ids.slice(i, i + 100);
+          const { error } = await sb.from("books").delete().in("id", chunk);
+          if (error) throw error;
+        }
+        await api.logAudit("BOOK_BULK_DELETE", `${ids.length}`, `Deleted ${ids.length} books`);
+        catalogState.selected.clear();
+        showToast(`Deleted ${ids.length} book(s).`, "success");
+        await loadAllData();
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+    el.querySelectorAll("[data-restore-book]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const book = state.books.find((b) => b.id === btn.dataset.restoreBook);
+        if (!book) return;
+        const { error } = await api.getClient().from("books").update({ archived: false }).eq("id", book.id);
+        if (error) { showToast(error.message, "error"); return; }
+        showToast("Book restored to catalog.", "success");
+        await loadAllData();
+      });
+    });
+    el.querySelectorAll("[data-hard-del-book]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const book = state.books.find((b) => b.id === btn.dataset.hardDelBook);
+        if (!book || !confirm(`Permanently DELETE "${book.title}"? This cannot be undone.`)) return;
+        try {
+          const { error } = await api.getClient().from("books").delete().eq("id", book.id);
+          if (error) throw error;
+          catalogState.selected.delete(book.id);
+          await api.logAudit("BOOK_DELETE", book.book_code || book.id, book.title);
+          showToast("Book permanently deleted.", "success");
+          await loadAllData();
+        } catch (err) {
+          showToast(err.message, "error");
+        }
       });
     });
 

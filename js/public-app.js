@@ -491,14 +491,19 @@
     return { total: copies.length, available, copies };
   }
 
+  function renderCoverWithFallback(url, title, author, isDigital, imgClass = "w-full h-full object-cover object-top", eager = false) {
+    const safe = safeUrl(url);
+    if (!safe) return coverPlaceholder(title, author, isDigital);
+    const loadAttrs = eager ? 'decoding="async"' : 'loading="lazy" decoding="async"';
+    return `<div class="relative w-full h-full">${coverPlaceholder(title, author, isDigital)}<img src="${escapeHtml(safe)}" alt="${escapeHtml(title)}" class="${imgClass} absolute inset-0" ${loadAttrs} onerror="this.remove()" onload="if(this.naturalWidth<10||this.naturalHeight<10)this.remove()"/></div>`;
+  }
+
   function renderBookCard(book, options = {}) {
     const { isNewArrival = false } = options;
     const stats = getCopyStats(book.id);
     const hasDigital = allDigital.some((d) => d.book_id === book.id);
     const displayTitle = i18n.getLang() === "kh" && book.title_kh ? book.title_kh : book.title;
-    const coverHtml = book.cover_url
-      ? `<img src="${escapeHtml(safeUrl(book.cover_url))}" alt="${escapeHtml(displayTitle)}" class="cover-img w-full h-full object-cover object-top" loading="lazy" decoding="async"/>`
-      : coverPlaceholder(displayTitle, book.author, hasDigital && stats.total === 0);
+    const coverHtml = renderCoverWithFallback(book.cover_url, displayTitle, book.author, hasDigital && stats.total === 0, "cover-img w-full h-full object-cover object-top");
 
     const statusBadge = stats.available > 0
       ? `<span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold shadow-sm bg-emerald-600 text-white">${stats.available} Available</span>`
@@ -557,9 +562,7 @@
 
     const linkedBook = d.book_id ? allBooks.find((b) => b.id === d.book_id) : null;
     const rawCover = d.cover_url || linkedBook?.cover_url || "";
-    const digCoverHtml = rawCover
-      ? `<img src="${escapeHtml(safeUrl(rawCover))}" alt="${escapeHtml(d.title)}" class="w-full h-full object-cover object-top" loading="lazy" decoding="async"/>`
-      : coverPlaceholder(d.title, linkedBook?.author || d.category || "", true);
+    const digCoverHtml = renderCoverWithFallback(rawCover, d.title, linkedBook?.author || d.category || "", true);
 
     const authorLabel = linkedBook?.author || "";
     return `
@@ -875,9 +878,7 @@
 
   function renderJournalCard(j) {
     const hasFile = Boolean(j.storage_path || safeUrl(j.file_url) || safeUrl(j.external_url));
-    const coverHtml = j.cover_url
-      ? `<img src="${escapeHtml(safeUrl(j.cover_url))}" alt="${escapeHtml(j.title)}" class="w-full h-full object-cover object-top" loading="lazy" decoding="async"/>`
-      : coverPlaceholder(j.title, j.authors || j.publisher || "", true);
+    const coverHtml = renderCoverWithFallback(j.cover_url, j.title, j.authors || j.publisher || "", true);
     return `
       <article class="ebook-card bg-white border border-slate-200 border-l-4 border-l-[#10243A] hover:border-l-[#D4A72C] hover:-translate-y-1.5 hover:scale-[1.015] hover:shadow-xl active:scale-[0.985] rounded-2xl p-4 sm:p-5 flex flex-col justify-between shadow-sm transition-all duration-200">
         <div class="flex gap-4">
@@ -1038,7 +1039,7 @@
         <div class="grid md:grid-cols-12 gap-8 items-start">
           <div class="md:col-span-4 lg:col-span-3">
             <div class="aspect-[2/3] book-jacket rounded-2xl overflow-hidden shadow-lg bg-navy-900">
-              ${book.cover_url ? `<img src="${escapeHtml(safeUrl(book.cover_url))}" class="w-full h-full object-cover" alt="${escapeHtml(displayTitle)}"/>` : coverPlaceholder(displayTitle, book.author, linkedDigital.length > 0 && copies.length === 0)}
+              ${renderCoverWithFallback(book.cover_url, displayTitle, book.author, linkedDigital.length > 0 && copies.length === 0, "w-full h-full object-cover object-top", true)}
             </div>
             <div class="mt-4 flex flex-col gap-2">
               <button type="button" id="btn-reserve-copy" class="w-full py-2.5 rounded-xl bg-navy-900 hover:bg-navy-800 text-white text-xs font-bold shadow-sm transition">${i18n.t("btn_reserve")}</button>

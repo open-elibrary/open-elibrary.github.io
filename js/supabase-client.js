@@ -8,7 +8,73 @@ window.LMSApi = (() => {
   let currentProfile = null;
   let currentMember = null;
   const MEMBER_SESSION_KEY = "dal_member_session";
+  const LAST_ACTIVITY_KEY = "oel_last_activity_ts";
+  const IDLE_TIMEOUT_MS = 20 * 60 * 1000; // 20 minutes
   let currentMemberToken = null;
+  let idleCheckTimer = null;
+  let idleEventsBound = false;
+  let lastTouchWrite = 0;
+
+  function touchActivity(force = false) {
+    const now = Date.now();
+    if (!force && now - lastTouchWrite < 10000) return;
+    lastTouchWrite = now;
+    try { localStorage.setItem(LAST_ACTIVITY_KEY, String(now)); } catch {}
+  }
+
+  function isIdleExpired() {
+    try {
+      const raw = Number(localStorage.getItem(LAST_ACTIVITY_KEY) || 0);
+      if (!raw) return false;
+      return Date.now() - raw >= IDLE_TIMEOUT_MS;
+    } catch {
+      return false;
+    }
+  }
+
+  function clearIdleTimer() {
+    if (idleCheckTimer) {
+      clearInterval(idleCheckTimer);
+      idleCheckTimer = null;
+    }
+  }
+
+  async function handleIdleLogout() {
+    if (!isAuthenticated()) { clearIdleTimer(); return; }
+    clearIdleTimer();
+    try { await signOut(); } catch {}
+    try { sessionStorage.setItem("oel_idle_logged_out", "1"); } catch {}
+    if (typeof window !== "undefined") {
+      if (window.LMSUtils?.showToast) {
+        window.LMSUtils.showToast("Signed out after 20 minutes of inactivity.", "warning");
+      } else {
+        alert("You were signed out after 20 minutes of inactivity.");
+      }
+      setTimeout(() => { window.location.reload(); }, 400);
+    }
+  }
+
+  function startIdleWatcher() {
+    if (!isAuthenticated()) { clearIdleTimer(); return; }
+    if (!idleEventsBound && typeof window !== "undefined") {
+      idleEventsBound = true;
+      ["mousemove", "mousedown", "keydown", "touchstart", "scroll", "click", "pointerdown"].forEach((evt) => {
+        window.addEventListener(evt, () => {
+          if (isAuthenticated()) touchActivity(false);
+        }, { passive: true });
+      });
+    }
+    try {
+      if (!localStorage.getItem(LAST_ACTIVITY_KEY)) touchActivity(true);
+    } catch {}
+    clearIdleTimer();
+    idleCheckTimer = setInterval(() => {
+      if (!isAuthenticated()) { clearIdleTimer(); return; }
+      if (isIdleExpired()) {
+        handleIdleLogout();
+      }
+    }, 15000);
+  }
 
   function getClient() {
     if (client) return client;
@@ -84,6 +150,17 @@ window.LMSApi = (() => {
       }
     }
 
+    if (currentSession?.user || currentMember?.id) {
+      if (isIdleExpired()) {
+        await signOut();
+        return { session: null, profile: null, member: null };
+      }
+      touchActivity(true);
+      startIdleWatcher();
+    } else {
+      clearIdleTimer();
+    }
+
     return { session: currentSession, profile: currentProfile, member: currentMember };
   }
 
@@ -136,6 +213,8 @@ window.LMSApi = (() => {
         role: "Member",
         status: safeMember.status || "Active"
       };
+      touchActivity(true);
+      startIdleWatcher();
       return { member: safeMember, mode: "member_id" };
     }
 
@@ -180,6 +259,8 @@ window.LMSApi = (() => {
   }
 
   async function signOut() {
+    clearIdleTimer();
+    try { localStorage.removeItem(LAST_ACTIVITY_KEY); } catch {}
     const sb = getClient();
     if (currentMemberToken) {
       await sb.rpc("logout_member_session", { p_token: currentMemberToken }).catch(() => {});
