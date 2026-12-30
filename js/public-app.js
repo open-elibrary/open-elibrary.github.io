@@ -148,6 +148,12 @@
       const q = document.getElementById("explore-search-input").value.trim();
       runAiSearch(q);
     });
+    document.getElementById("explore-search-form")?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const q = document.getElementById("explore-search-input").value.trim();
+      if (!q) { renderCatalog(); return; }
+      runAiSearch(q);
+    });
 
     document.getElementById("explore-search-input").addEventListener("input", () => {
       catalogPage = 1;
@@ -182,6 +188,8 @@
     });
     document.getElementById("reset-filters-btn").addEventListener("click", () => {
       document.getElementById("explore-search-input").value = "";
+      const _b = document.getElementById("ai-search-banner"); if (_b) delete _b.dataset.fedActive;
+      window.LMSFederatedSearch?.clear(_b, document.getElementById("federated-results-section"));
       document.getElementById("category-filter").value = "";
       document.getElementById("language-filter").value = "";
       const yf = document.getElementById("year-filter");
@@ -287,10 +295,23 @@
 
     // 2) Fetch fresh live data from Supabase in ONE parallel round-trip
     const sb = api.getClient();
+    const fetchAllPaged = async (buildQuery) => {
+      const PAGE = 1000;
+      let all = [];
+      for (let from = 0; ; from += PAGE) {
+        const res = await buildQuery().range(from, from + PAGE - 1);
+        if (res.error) return { data: all, error: res.error };
+        const chunk = res.data || [];
+        all = all.concat(chunk);
+        if (chunk.length < PAGE) break;
+      }
+      return { data: all, error: null };
+    };
+
     const [settingsRes, booksRes, copiesRes, digitalRes, annRes, rcRes, rlRes, jRes] = await Promise.all([
       api.fetchSettings().catch(() => null),
-      sb.from("books").select("*").eq("archived", false).order("created_at", { ascending: false }),
-      sb.from("book_copies").select("id,book_id,barcode,accession_no,status,shelf_location"),
+      fetchAllPaged(() => sb.from("books").select("*").eq("archived", false).order("created_at", { ascending: false })),
+      fetchAllPaged(() => sb.from("book_copies").select("id,book_id,barcode,accession_no,status,shelf_location")),
       sb.from("digital_resources").select("*").order("created_at", { ascending: false }),
       sb.from("announcements").select("*").order("published_date", { ascending: false }).limit(1),
       sb.from("research_categories").select("*").order("sort_order", { ascending: true }).order("name", { ascending: true }),
@@ -786,6 +807,21 @@
   async function runAiSearch(rawQuery) {
     const q = (rawQuery || "").trim();
     if (!q) { showToast("Enter a topic, question, or book idea for AI Search.", "warning"); return; }
+    if (window.LMSFederatedSearch?.isSafeQuery && !window.LMSFederatedSearch.isSafeQuery(q)) {
+      aiRankedIds = [];
+      aiReasonText = "";
+      const b = document.getElementById("ai-search-banner");
+      const r = document.getElementById("federated-results-section");
+      if (b) {
+        b.dataset.fedActive = "1";
+        b.className = "mb-6 p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-900 text-xs flex items-center justify-between gap-3";
+        b.innerHTML = `<span><strong>Ethical Safety Filter:</strong> Explicit adult, sexual, or harmful searches are blocked.</span>`;
+      }
+      if (r) { r.classList.add("hidden"); r.innerHTML = ""; }
+      const grid = document.getElementById("catalog-grid");
+      if (grid) grid.innerHTML = `<div class="col-span-full text-center py-10 text-rose-700 bg-rose-50/50 rounded-xl border border-rose-200 text-sm">This search was blocked by our ethical content filter.</div>`;
+      return;
+    }
 
     const banner = document.getElementById("ai-search-banner");
     if (banner) {
@@ -796,28 +832,54 @@
 
     // Smart local fuzzy fallback scorer
     const localScore = () => {
-      const tokens = q.toLowerCase().split(/\s+/).filter((t) => t.length > 1);
-      return allBooks
+      const STOP = new Set(["and","or","the","in","on","of","for","to","a","an","with","by","at","from","is","are","was","were","be","about","how","what","why","when","where","between","into","that","this","these","those","as","it","its","their","your","our"]);
+      const rawTokens = q.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((t) => t.length > 1);
+      const tokens = rawTokens.filter((t) => !STOP.has(t));
+      const useTokens = tokens.length ? tokens : rawTokens;
+      const phrase = useTokens.join(" ");
+      const scored = allBooks
         .map((b) => {
-          const hay = `${b.title || ""} ${b.title_kh || ""} ${b.author || ""} ${b.category || ""} ${b.keywords || ""} ${b.description || ""} ${b.language || ""}`.toLowerCase();
+          const titleHay = `${b.title || ""} ${b.title_kh || ""}`.toLowerCase();
+          const metaHay = `${b.author || ""} ${b.category || ""} ${b.keywords || ""} ${b.language || ""}`.toLowerCase();
+          const descHay = `${b.description || ""}`.toLowerCase();
+          const fullHay = `${titleHay} ${metaHay} ${descHay}`;
           let score = 0;
-          if (hay.includes(q.toLowerCase())) score += 8;
-          tokens.forEach((tok) => {
-            if (hay.includes(tok)) score += 3;
+          let matchedCount = 0;
+          if (phrase && titleHay.includes(phrase)) score += 40;
+          else if (phrase && fullHay.includes(phrase)) score += 22;
+          useTokens.forEach((tok) => {
+            let hit = false;
+            if (titleHay.includes(tok)) { score += 14; hit = true; }
+            else if (metaHay.includes(tok)) { score += 8; hit = true; }
+            else if (descHay.includes(tok)) { score += 3; hit = true; }
+            if (hit) matchedCount += 1;
           });
-          return { id: String(b.id), score };
+          if (useTokens.length > 1 && matchedCount === useTokens.length) score += 20;
+          return { id: String(b.id), score, matchedCount };
         })
-        .filter((x) => x.score > 0)
+        .filter((x) => x.score > 0);
+
+      // Prefer exact multi-keyword matches if enough exist; otherwise keep strong matches
+      const strong = useTokens.length > 1 ? scored.filter((x) => x.matchedCount === useTokens.length) : scored;
+      const finalList = strong.length >= 1 ? strong : scored;
+      return finalList
         .sort((a, b) => b.score - a.score)
-        .slice(0, 12)
         .map((x) => x.id);
     };
 
     const apiKey = (localStorage.getItem("dal_gemini_api_key") || "").trim();
+    const localHits = localScore();
+    const fedResultsEl = document.getElementById("federated-results-section");
+    if (banner) banner.dataset.fedActive = "1";
+    const fedPromise = window.LMSFederatedSearch
+      ? window.LMSFederatedSearch.run(q, localHits.length, { bannerEl: banner, resultsEl: fedResultsEl })
+      : null;
+
     if (!apiKey) {
-      aiRankedIds = localScore();
-      aiReasonText = `Smart keyword match for "${q}" (Add a Gemini API key in Admin → Book Catalog → AI Enrich for deep semantic AI search)`;
+      aiRankedIds = localHits;
+      aiReasonText = `Smart keyword match for "${q}"`;
       renderCatalog();
+      if (fedPromise) await fedPromise;
       return;
     }
 

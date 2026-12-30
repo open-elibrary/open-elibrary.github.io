@@ -135,10 +135,18 @@
   async function loadAllData() {
     const sb = api.getClient();
     const safeFetch = async (table, orderCol = "created_at") => {
-      const { data, error } = orderCol
-        ? await sb.from(table).select("*").order(orderCol, { ascending: false })
-        : await sb.from(table).select("*");
-      return error ? [] : (data || []);
+      const PAGE = 1000;
+      let all = [];
+      for (let from = 0; ; from += PAGE) {
+        let q = sb.from(table).select("*");
+        if (orderCol) q = q.order(orderCol, { ascending: false });
+        const { data, error } = await q.range(from, from + PAGE - 1);
+        if (error) return all;
+        if (!data || !data.length) break;
+        all = all.concat(data);
+        if (data.length < PAGE) break;
+      }
+      return all;
     };
 
     const [
@@ -515,6 +523,7 @@
         <div class="text-sm text-slate-600 whitespace-nowrap">${activeCount} active catalog titles (${archivedCount} archived)</div>
         <div class="flex flex-wrap gap-2">
           ${catalogState.selected.size > 0 ? `<button type="button" id="btn-bulk-delete-books" class="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold">Delete Selected (${catalogState.selected.size})</button>` : ""}
+          <button type="button" id="btn-find-dupes" class="px-4 py-2 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-semibold">Find Duplicates</button>
           <button type="button" id="btn-add-book" class="px-4 py-2 rounded-lg bg-navy-900 hover:bg-navy-800 text-white text-xs font-semibold">+ Add Book</button>
           <button type="button" id="btn-import-csv" class="px-4 py-2 rounded-lg bg-gold-500 hover:bg-gold-400 text-navy-950 text-xs font-semibold">Import CSV</button>
           <button type="button" id="btn-export-books" class="px-4 py-2 rounded-lg border border-slate-300 bg-white text-xs font-semibold">Export CSV</button>
@@ -644,6 +653,120 @@
         renderCatalog(el);
       });
     });
+    el.querySelector("#btn-find-dupes")?.addEventListener("click", () => {
+      const normIsbn = (s) => String(s || "").replace(/[^0-9Xx]/g, "").toUpperCase();
+      const normText = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9\u1780-\u17FF]+/g, "").trim();
+      const richness = (b) =>
+        (b.cover_url ? 4 : 0) +
+        (normIsbn(b.isbn) ? 3 : 0) +
+        (b.author ? 2 : 0) +
+        (b.publisher ? 1 : 0) +
+        (b.pub_year ? 1 : 0) +
+        (b.description ? 2 : 0) +
+        (b.title_kh ? 2 : 0);
+
+      // Union-find grouping by normalized ISBN or normalized (title + author)
+      const byIsbn = new Map();
+      const byTitleAuth = new Map();
+      const groupsMap = new Map();
+
+      state.books.forEach((b) => {
+        const isbn = normIsbn(b.isbn);
+        const ta = normText(b.title) + "|" + normText(b.author);
+        let key = null;
+        if (isbn && byIsbn.has(isbn)) key = byIsbn.get(isbn);
+        else if (ta.length > 2 && byTitleAuth.has(ta)) key = byTitleAuth.get(ta);
+        else key = `g_${b.id}`;
+        if (isbn && !byIsbn.has(isbn)) byIsbn.set(isbn, key);
+        if (ta.length > 2 && !byTitleAuth.has(ta)) byTitleAuth.set(ta, key);
+        if (!groupsMap.has(key)) groupsMap.set(key, []);
+        groupsMap.get(key).push(b);
+      });
+
+      const dupGroups = [];
+      const toDelete = [];
+      groupsMap.forEach((items) => {
+        if (items.length < 2) return;
+        items.sort((a, b) => richness(b) - richness(a) || String(a.created_at || "").localeCompare(String(b.created_at || "")));
+        const keep = items[0];
+        const extras = items.slice(1);
+        dupGroups.push({ keep, extras });
+        extras.forEach((x) => toDelete.push(x));
+      });
+
+      if (!dupGroups.length) {
+        openModal("Duplicate Book Scanner", `
+          <div class="p-6 text-center space-y-2">
+            <div class="text-2xl">✓</div>
+            <div class="text-sm font-bold text-emerald-800">No duplicate books found!</div>
+            <p class="text-xs text-slate-500">Scanned all <strong>${state.books.length}</strong> catalog records by ISBN and Title + Author.</p>
+          </div>
+        `);
+        return;
+      }
+
+      const previewRows = dupGroups.slice(0, 60).map((g) => `
+        <tr class="border-t border-slate-100">
+          <td class="p-2.5 font-semibold text-navy-900">${escapeHtml(g.keep.title)}</td>
+          <td class="p-2.5 font-mono text-[11px]">${escapeHtml(g.keep.isbn || "—")}</td>
+          <td class="p-2.5 text-center font-bold text-emerald-700">1 Kept</td>
+          <td class="p-2.5 text-center font-bold text-rose-700">${g.extras.length} Remove</td>
+        </tr>
+      `).join("");
+
+      openModal(`Duplicate Book Scanner (${toDelete.length} Extra Found)`, `
+        <div class="space-y-3 text-xs">
+          <p class="text-slate-600">
+            Found <strong>${dupGroups.length}</strong> duplicate group(s) with <strong>${toDelete.length} extra copy/copies</strong> to remove.
+            For each group, the system automatically keeps the <strong>most complete record</strong> (with cover, ISBN, author &amp; publisher).
+          </p>
+          <div class="max-h-64 overflow-y-auto border border-slate-200 rounded-xl">
+            <table class="w-full text-xs">
+              <thead class="bg-slate-50 border-b border-slate-200 sticky top-0 text-slate-700">
+                <tr>
+                  <th class="p-2.5 text-left">Title</th>
+                  <th class="p-2.5 text-left">ISBN</th>
+                  <th class="p-2.5 text-center">Keep</th>
+                  <th class="p-2.5 text-center">Remove</th>
+                </tr>
+              </thead>
+              <tbody>${previewRows}</tbody>
+            </table>
+          </div>
+          ${dupGroups.length > 60 ? `<div class="text-[11px] text-slate-500">Showing first 60 of ${dupGroups.length} duplicate groups.</div>` : ""}
+          <div class="flex justify-end gap-2 pt-2">
+            <button type="button" id="cancel-dupes-btn" class="px-4 py-2 rounded-lg border border-slate-300 bg-white font-semibold text-slate-700">Cancel</button>
+            <button type="button" id="confirm-remove-dupes" class="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold">Remove ${toDelete.length} Duplicates</button>
+          </div>
+        </div>
+      `);
+
+      document.getElementById("cancel-dupes-btn")?.addEventListener("click", closeModal);
+      document.getElementById("confirm-remove-dupes")?.addEventListener("click", async (ev) => {
+        const btn = ev.currentTarget;
+        btn.disabled = true;
+        btn.textContent = "Removing...";
+        try {
+          const sb = api.getClient();
+          const ids = toDelete.map((b) => b.id);
+          for (let i = 0; i < ids.length; i += 100) {
+            const chunk = ids.slice(i, i + 100);
+            const { error } = await sb.from("books").delete().in("id", chunk);
+            if (error) throw error;
+          }
+          await api.logAudit("BOOK_DEDUPE", `${ids.length}`, `Removed ${ids.length} duplicate books`);
+          catalogState.selected.clear();
+          showToast(`Removed ${ids.length} duplicate book(s).`, "success");
+          closeModal();
+          await loadAllData();
+        } catch (err) {
+          btn.disabled = false;
+          btn.textContent = `Remove ${toDelete.length} Duplicates`;
+          showToast(err.message, "error");
+        }
+      });
+    });
+
     el.querySelector("#btn-bulk-delete-books")?.addEventListener("click", async () => {
       const ids = Array.from(catalogState.selected);
       if (!ids.length) return;
